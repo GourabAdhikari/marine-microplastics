@@ -16,6 +16,14 @@ Open http://localhost:5178. After installation, no internet or Python runtime is
 3. **Samples:** Inspect the same two predictions for a NOAA sample whose entire study was withheld in training. Toggle the archive correction to see why units matter. If the current row is unaffected, enabling the toggle jumps to an affected row. Estimates are hidden in archived mode because the fitted models use corrected data.
 4. **Results:** Compare models on the same targets. Two-part Physics had the best detected-sample R² (0.815), MAE (0.633) and joint NLL (1.519, across all rows) in the censored-model experiment. Its 0.5-threshold detection accuracy (0.621) did not beat always predicting detected (0.708). The separate all-sample and external evaluations are not scores for this conditional level model.
 
+## Base maps and imagery
+
+Switch between **Satellite** (default) and **Atlas** in the lower right of the globe. Both use the same scientific layers. Lighting is camera-relative; the clouds, city lights and background are illustrative, not time-dependent inputs or real-time observations.
+
+- Earth: NASA Blue Marble and night imagery via [three-globe](https://github.com/vasturiano/three-globe/tree/master/example/img) (`earth-blue-marble.jpg`, `earth-night.jpg`). `marble.webp` is the converted day map. `weather.webp` packs the [cloud alpha](https://github.com/turban/webgl-earth/blob/master/images/fair_clouds_4k.png), night-light intensity and a day-map ocean color mask into RGB channels.
+- Sky: [Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851/), NASA/Goddard Space Flight Center Scientific Visualization Studio. Gaia DR2: ESA/Gaia/DPAC. `stars.webp` is cropped, color graded and supplemented with procedural stars.
+- Atlas: Natural Earth and relief as described below. The rebuild commands regenerate research data and atlas layers, not satellite or sky artwork.
+
 ## Data and reproducibility
 
 `science.js` and `drift.worker.js` integrate 80,000 particles in 365 five-day steps on the project's annual-mean 1° grid, with 0.15° Gaussian noise, longitude wrapping, latitude clipping and rejected land moves. A seeded browser RNG gives a different realization from NumPy. CPU calculations retain double precision; the renderer interpolates cached 16-bit coordinates between steps. Full playback caches roughly 117 MB. Tracer distances sum great-circle distances between the saved five-day positions. The density layer and model use the fixed Python `log1p` smoothed final density from `core.lagrangian_accumulation_field()`, not the live realization. Gyre locations are illustrative navigation centers.

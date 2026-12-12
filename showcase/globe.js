@@ -1,4 +1,5 @@
 import * as T from "three";
+import { planet, atmosphere } from "./planet.js";
 import { count, gyres, nearest, cellPosition } from "./science.js";
 const rad = Math.PI / 180,
   clamp = (n, l, h) => Math.min(h, Math.max(l, n));
@@ -22,13 +23,17 @@ export async function globe(canvas, select, probe) {
       if (!r.ok) throw Error(path);
       return r[type]();
     };
-  const [earth, flow, raw, samples, model] = await Promise.all([
-    loader.loadAsync("./earth.webp"),
-    loader.loadAsync("./currents.webp"),
-    fetchData("ocean.bin", "arrayBuffer"),
-    fetchData("samples.json"),
-    fetchData("physics.json"),
-  ]);
+  const [earth, flow, raw, samples, model, marble, weather] = await Promise.all(
+    [
+      loader.loadAsync("./earth.webp"),
+      loader.loadAsync("./currents.webp"),
+      fetchData("ocean.bin", "arrayBuffer"),
+      fetchData("samples.json"),
+      fetchData("physics.json"),
+      loader.loadAsync("./marble.webp"),
+      loader.loadAsync("./weather.webp"),
+    ],
+  );
   const grid = new Float32Array(raw),
     texels = new Uint8Array(64800 * 4);
   for (let i = 0; i < grid.length; i += 4) {
@@ -43,23 +48,16 @@ export async function globe(canvas, select, probe) {
   field.needsUpdate = true;
   const uniforms = {
     earth: { value: earth },
+    marble: { value: marble },
+    weather: { value: weather },
+    satellite: { value: true },
     flow: { value: flow },
     field: { value: field },
     currents: { value: true },
     heat: { value: false },
   };
-  const sphere = new T.Mesh(
-    new T.SphereGeometry(1, 192, 128),
-    new T.ShaderMaterial({
-      uniforms,
-      vertexShader: `varying vec2 v;varying vec3 n;void main(){v=uv;n=normalMatrix*normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec2 v;varying vec3 n;uniform sampler2D earth,flow,field;uniform bool currents,heat;
- void main(){vec3 col=texture2D(earth,v).rgb*vec3(.82,.95,.98);vec3 f=texture2D(field,v).rgb;
- if(heat){vec3 thermal=mix(vec3(.02,.34,.54),vec3(.12,.94,.76),smoothstep(.01,.38,f.r));thermal=mix(thermal,vec3(1.,.49,.16),smoothstep(.35,.83,f.r));col=mix(col,thermal,f.b*.87);}
- if(currents)col+=texture2D(flow,v).r*vec3(.18,.61,.75);
- float edge=1.-max(0.,normalize(n).z);col*=.83+.22*n.y-.18*n.x;col+=vec3(.04,.39,.75)*pow(edge,3.)+vec3(.5,.86,1.)*pow(edge,14.);gl_FragColor=vec4(col,1.);}`,
-    }),
-  );
+  const sphere = planet(uniforms);
+  scene.add(atmosphere());
   world.add(sphere);
   const ratio = Math.min(devicePixelRatio, 2);
   renderer.setPixelRatio(ratio);
@@ -328,7 +326,7 @@ export async function globe(canvas, select, probe) {
             : [-34, 17]),
       );
     },
-    update(page, index, time, layers, spin, audit) {
+    update(page, index, time, layers, spin, audit, satellite) {
       const now = performance.now(),
         dt = Math.min(80, now - previous);
       previous = now;
@@ -392,6 +390,7 @@ export async function globe(canvas, select, probe) {
         [sites, "visible", page === 2],
         [sites.material.uniforms.audit, "value", audit],
         [marker, "visible", !!page],
+        [uniforms.satellite, "value", satellite],
         [uniforms.currents, "value", !page && layers[1]],
         [uniforms.heat, "value", page === 1 || (!page && layers[2])],
       ]) {

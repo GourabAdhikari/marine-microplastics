@@ -321,6 +321,10 @@ function Guide({ dialog }) {
         detection.
       </p>
       <small>
+        Satellite imagery, clouds and lighting are illustrative, not live
+        weather. Use Atlas for a gridded map. Both use the same drift data.
+        <br />
+        <br />
         1–4: views · Space: play/pause · P: focus · A: rotate · R: reset view
         <br />
         Arnab Chakraborty & Gourab Adhikari · NOAA NCEI · Global Drifter Program
@@ -338,6 +342,7 @@ function App() {
     [running, play] = useState(false),
     [speed, setSpeed] = useState(1),
     [layers, setLayers] = useState([true, true, false, true]),
+    [satellite, setSatellite] = useState(true),
     [full, setFull] = useState(false),
     [focus, setFocus] = useState(false),
     [spin, setSpin] = useState(false),
@@ -437,6 +442,7 @@ function App() {
         layers,
         spin,
         archive,
+        satellite,
       );
       const key = data.step + ":" + data.pending + ":" + data.tracked;
       if (key !== last) {
@@ -447,7 +453,19 @@ function App() {
     }
     tick(prev);
     return () => cancelAnimationFrame(id);
-  }, [scene, page, index, cell, running, speed, layers, spin, archive, seed]);
+  }, [
+    scene,
+    page,
+    index,
+    cell,
+    running,
+    speed,
+    layers,
+    spin,
+    archive,
+    seed,
+    satellite,
+  ]);
   const step = Math.max(stats.step, 0);
   return (
     <>
@@ -560,6 +578,17 @@ function App() {
               )}
             </div>
           )}
+          <div className="basemap" role="group" aria-label="Base map">
+            <button aria-pressed={satellite} onClick={() => setSatellite(true)}>
+              Satellite
+            </button>
+            <button
+              aria-pressed={!satellite}
+              onClick={() => setSatellite(false)}
+            >
+              Atlas
+            </button>
+          </div>
           <div className="maptools">
             <Icon
               label={focus ? "Show controls (P)" : "Focus mode (P)"}

@@ -37,6 +37,11 @@ try {
     await p.screenshot({ path: `/tmp/pel-${name}.png`, fullPage: true });
   };
   await shot("desk");
+  for (const name of ["Atlas", "Satellite"]) {
+    const button = p.getByRole("button", { name, exact: true });
+    await button.click();
+    assert.equal(await button.getAttribute("aria-pressed"), "true");
+  }
   await p.locator(".stage canvas").click({ position: { x: 430, y: 350 } });
   await p.waitForSelector(".tracker");
   await p.click(".play");
