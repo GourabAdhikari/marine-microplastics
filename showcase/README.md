@@ -1,23 +1,28 @@
-# Pelagos
+# Pelagos · ocean drift and Two-part Physics
 
-Standalone React + Three.js presentation. Use recent Node (22.12+), npm and a WebGL 2 browser. From `showcase/`:
+Standalone React + Three.js presentation with local data, no runtime server beyond static file hosting, and no external APIs. Use Node 22.12+ and a WebGL 2 browser. From `showcase/`:
 
 ```sh
 npm ci
 npm run dev -- --port 5178
 ```
 
-Open http://localhost:5178. After installation the demo needs no network or Python server. `npm run build` produces `dist/` for an HTTP server at the site root. With Chrome installed and the dev server running, `node check.mjs` smoke-tests playback and navigation and saves desktop/mobile screenshots to `/tmp`.
+Open http://localhost:5178. After installation, no internet or Python runtime is required. `npm run build` produces `dist/` for hosting at the site root. With Chrome installed, `node check.mjs` checks 24 Python prediction fixtures, deterministic five-year drift and the desktop/mobile UI. Set `DEMO_URL` to test another local port.
 
-## A one-minute walkthrough
+## Presentation walkthrough
 
-1. Start the simulation at 2×. Rotate the Atlantic, then scrub from Start to Year 5. The dots are virtual tracers, not measurements. Switch particles off to isolate the static annual-mean current field. The cyan strokes indicate local flow orientation, not speed or direction of travel.
-2. Open Samples. Pick a survey point, compare measured and predicted concentrations, then try another. Each estimate is from a LightGBM model trained without that study. The baseline uses location, time and protocol. The paper separately tests a drift feature from the smoothed final density.
-3. Open Findings. Ask whether a model that recognizes surveys will work on a new one. The scores are from the report, not computed from the single displayed fold assignment. The question-mark guide covers external validation and limitations.
+1. **Ocean drift:** Click a particle, start playback, and turn on the density layer. The white line traces a virtual particle, not measured plastic. Follow the share in the densest tenth of ocean cells. Select a gyre, reseed, or scrub back to the release. Space plays or pauses, P hides the panel, A rotates, R resets the view and 1–4 switch views.
+2. **Model lab:** Click a location, change mesh or depth, then compare surface nets with pumps. Stage 1 estimates detection probability from protocol. Stage 2 estimates log concentration conditional on a detection. Only surface nets receive the drift offset. The lab runs full-data LightGBM trees in the browser. It is an exploratory tool, not a calibrated forecast. Changing the live seed does not retrain the model.
+3. **Samples:** Inspect the same two predictions for a NOAA sample whose entire study was withheld in training. Toggle the archive correction to see why units matter. If the current row is unaffected, enabling the toggle jumps to an affected row. Estimates are hidden in archived mode because the fitted models use corrected data.
+4. **Results:** Compare models on the same targets. Two-part Physics had the best detected-sample R² (0.815), MAE (0.633) and joint NLL (1.519, across all rows) in the censored-model experiment. Its 0.5-threshold detection accuracy (0.621) did not beat always predicting detected (0.708). The separate all-sample and external evaluations are not scores for this conditional level model.
 
-## Rebuild the bundled data (optional)
+## Data and reproducibility
 
-From the repository root with the project's Python environment installed:
+`science.js` and `drift.worker.js` integrate 80,000 particles in 365 five-day steps on the project's annual-mean 1° grid, with 0.15° Gaussian noise, longitude wrapping, latitude clipping and rejected land moves. A seeded browser RNG gives a different realization from NumPy. CPU calculations retain double precision; the renderer interpolates cached 16-bit coordinates between steps. Full playback caches roughly 117 MB. Tracer distances sum great-circle distances between the saved five-day positions. The density layer and model use the fixed Python `log1p` smoothed final density from `core.lagrangian_accumulation_field()`, not the live realization. Gyre locations are illustrative navigation centers.
+
+`export.py` fits the classifier and conditional regressor following `experiments_v2.censored_fold`, checks the latter against `core.predict_within_between_physics`, exports tree thresholds and leaves, and generates seed-0 study-grouped predictions. `Findings.jsx` uses the reported ten-assignment aggregates in `v2_censored.csv`, `v3_random_split.csv`, `v3_classifier_metrics.csv` and separate external results from `external_scores.csv`. The plot shows one fold assignment, not the aggregate. See the Zytact source research snapshot `a449934` for `experiments_v3.py` and the updated paper.
+
+Optional rebuild from repository root with the Python environment installed:
 
 ```sh
 .venv/bin/python showcase/export.py
@@ -26,6 +31,4 @@ curl -fL https://raw.githubusercontent.com/vasturiano/three-globe/master/example
 node map.mjs
 ```
 
-`export.py` observes `core.py` without changing it, saving all 80,000 positions every fifth iteration, including both endpoints (74 frames, normalized longitude/latitude uint16 pairs, little-endian). Interpolation between checkpoints is visual only. If the loop changes, review the trace checkpoints. `samples.json` holds corrected NOAA rows and seed-0 study-grouped out-of-fold predictions, inverse-transformed with the project offset and clipped at zero. `map.mjs` generates the visual map layers only.
-
-Sources: NOAA NCEI Marine Microplastics, Global Drifter Program v3.10 (Laurindo et al. 2017, https://doi.org/10.1016/j.dsr.2017.04.009, CC BY 4.0, annual means resampled to 1° by this project), Natural Earth via world-atlas, relief from the three-globe example above. See `../README.md` and `../paper/main.tex` for methods, sources and reported scores.
+Sources: NOAA NCEI Marine Microplastics, Global Drifter Program v3.10 (Laurindo et al. 2017, https://doi.org/10.1016/j.dsr.2017.04.009, CC BY 4.0, annual means resampled to 1° by this project), Natural Earth via world-atlas, relief from the three-globe example above. The external test displays aggregate results only; no external sample records are bundled.

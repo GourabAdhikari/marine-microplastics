@@ -70,4 +70,22 @@ for (let i = 0; i < 43000; i++) {
   c.strokeStyle = `rgba(255,255,255,${0.13 + rand() * 0.42})`;
   c.stroke();
 }
+for (let x = 2; x < 360; x += 5)
+  for (let y = 2; y < 180; y += 5) {
+    const flow = grid.get(x + 360 * y);
+    if (!flow || Math.hypot(...flow) < 0.035) continue;
+    c.save();
+    c.translate((x + 0.5) * S, (179.5 - y) * S);
+    c.rotate(Math.atan2(-flow[1], flow[0]));
+    c.strokeStyle = "white";
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(-12, 0);
+    c.lineTo(11, 0);
+    c.moveTo(3, -6);
+    c.lineTo(11, 0);
+    c.lineTo(3, 6);
+    c.stroke();
+    c.restore();
+  }
 fs.writeFileSync("public/currents.webp", canvas.toBuffer("image/webp", 88));

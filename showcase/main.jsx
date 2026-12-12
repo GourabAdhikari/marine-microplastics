@@ -11,21 +11,40 @@ import {
   Play,
   Pause,
   RotateCcw,
-  Mouse,
   ArrowRight,
-  ArrowLeft,
   X,
   Orbit,
   MapPin,
   ChartNoAxesColumn,
   Shuffle,
   ChevronDown,
+  FlaskConical,
+  PanelRightClose,
+  PanelRightOpen,
+  Rotate3D,
+  Move,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+  Wind,
+  Layers,
+  Scan,
+  Compass,
 } from "lucide-react";
 import "@fontsource-variable/geist";
 import "./style.css";
 import { globe } from "./globe";
-const tabs = ["Simulation", "Samples", "Findings"],
-  icons = [Orbit, MapPin, ChartNoAxesColumn];
+import { gyres, nearest, cellPosition, predict } from "./science";
+import Findings from "./Findings";
+const tabs = ["Ocean drift", "Model lab", "Samples", "Results"],
+  icons = [Orbit, FlaskConical, MapPin, ChartNoAxesColumn];
+const fmt = (n) =>
+    Number(n.toPrecision(4)).toLocaleString("en-US", {
+      maximumSignificantDigits: 4,
+    }),
+  pct = (n) => (n * 100).toFixed(1) + "%",
+  coords = ([x, y]) =>
+    `${Math.abs(y).toFixed(1)}°${y < 0 ? "S" : "N"}  ${Math.abs(x).toFixed(1)}°${x < 0 ? "W" : "E"}`;
 function Icon({ label, children, ...props }) {
   return (
     <button className="icon" aria-label={label} title={label} {...props}>
@@ -33,37 +52,334 @@ function Icon({ label, children, ...props }) {
     </button>
   );
 }
-const fmt = (n) => (n === 0 ? "0" : Number(n.toPrecision(4)).toString());
+function Choose({ label, children, ...props }) {
+  return (
+    <label className="dropdown">
+      <select aria-label={label} {...props}>
+        {children}
+      </select>
+      <ChevronDown />
+    </label>
+  );
+}
+function Switch({ value, onClick, children }) {
+  return (
+    <button
+      className="switch"
+      role="switch"
+      aria-checked={value}
+      onClick={onClick}
+    >
+      {children}
+      <b />
+    </button>
+  );
+}
+function Rows({ items }) {
+  return (
+    <dl>
+      {items.map(([key, v]) => (
+        <div key={key}>
+          <dt>{key}</dt>
+          <dd>{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+function Output({ p, level }) {
+  return (
+    <div className="output">
+      <div>
+        <span>Detection probability</span>
+        <strong>{pct(p)}</strong>
+        <small>Stage 1 · {p >= 0.5 ? "Detected" : "Not detected"} at 50%</small>
+      </div>
+      <div>
+        <span>Concentration if detected</span>
+        <strong>
+          {fmt(level)} <em>pieces/m³</em>
+        </strong>
+        <small>Stage 2 · Conditional estimate</small>
+      </div>
+    </div>
+  );
+}
+function Lab({ scene, cell, setCell, settings, setSettings }) {
+  const { family, mesh, depth } = settings,
+    lag = scene.grid[4 * cell + 2],
+    { probability, offset, log } = predict(
+      scene.model,
+      family,
+      mesh,
+      depth,
+      lag,
+    );
+  return (
+    <>
+      <h1>Two-part Physics</h1>
+      <p>Choose an ocean cell, then change how you collect the sample.</p>
+      <div className="zone">
+        <div className="row">
+          <h2>Sampling protocol</h2>
+          <button onClick={() => setSettings(defaults)}>Reset</button>
+        </div>
+        <div className="segments">
+          {["surface net", "pump", "bulk water"].map((f, i) => (
+            <button
+              key={f}
+              aria-pressed={family === f}
+              onClick={() =>
+                setSettings({
+                  family: f,
+                  mesh: [0.335, 0.05, 0.02][i],
+                  depth: [0, 3, 1][i],
+                })
+              }
+            >
+              {["Surface net", "Pump", "Bulk water"][i]}
+            </button>
+          ))}
+        </div>
+        <label className="slider">
+          Mesh size <b>{mesh} mm</b>
+          <input
+            type="range"
+            min="-2"
+            max={Math.log10(5)}
+            step=".001"
+            value={Math.log10(mesh)}
+            onChange={(e) =>
+              setSettings({
+                ...settings,
+                mesh: +(10 ** e.target.value).toPrecision(3),
+              })
+            }
+          />
+        </label>
+        <label className="slider">
+          Depth <b>{depth} m</b>
+          <input
+            type="range"
+            min="0"
+            max="50"
+            step=".5"
+            value={depth}
+            onChange={(e) =>
+              setSettings({ ...settings, depth: +e.target.value })
+            }
+          />
+        </label>
+      </div>
+      <Output p={probability} level={10 ** log} />
+      <Rows
+        items={[
+          [
+            coords(cellPosition(cell)),
+            <button
+              onClick={() => {
+                const [, x, y] = gyres[cellPosition(cell)[0] < -100 ? 0 : 1];
+                setCell(nearest(scene.grid, x, y));
+              }}
+            >
+              {cellPosition(cell)[0] < -100
+                ? "North Atlantic"
+                : "North Pacific"}
+            </button>,
+          ],
+          ["Drift offset", "+" + offset.toFixed(3) + " log₁₀"],
+        ]}
+      />
+      <small>
+        {family === "surface net"
+          ? "Only nets use the five-year density. Try a different location."
+          : "The drift offset is zero for pumps and bulk water."}{" "}
+        Full-data fit for exploration, not a field forecast.
+      </small>
+    </>
+  );
+}
+const defaults = { family: "surface net", mesh: 0.335, depth: 0 };
+function Samples({ scene, index, select, archive, setArchive }) {
+  const s = scene.samples[index],
+    fixed = s[14],
+    value = archive && fixed ? s[7] / 1e6 : s[7];
+  return (
+    <>
+      <div className="row">
+        <h1>Sample audit</h1>
+        <Icon
+          label="Random sample"
+          onClick={() =>
+            select(Math.floor(Math.random() * scene.samples.length))
+          }
+        >
+          <Shuffle />
+        </Icon>
+      </div>
+      <p>16,988 NOAA samples · 72 studies</p>
+      <div className="row browse">
+        <Icon
+          label="Previous sample"
+          onClick={() =>
+            select((index + scene.samples.length - 1) % scene.samples.length)
+          }
+        >
+          <ChevronLeft />
+        </Icon>
+        <div>
+          {s[3]}
+          <small>
+            {s[2]} · {coords(s)}
+          </small>
+        </div>
+        <Icon
+          label="Next sample"
+          onClick={() => select((index + 1) % scene.samples.length)}
+        >
+          <ChevronRight />
+        </Icon>
+      </div>
+      <p className="org">{s[9]}</p>
+      <Rows
+        items={[
+          [s[4], `${s[5]} mm · ${s[6] ?? "—"} m deep`],
+          ["Measured", fmt(value) + " pieces/m³"],
+        ]}
+      />
+      <Switch
+        value={archive}
+        onClick={() => {
+          if (!archive && !fixed) select(scene.samples.findIndex((x) => x[14]));
+          setArchive(!archive);
+        }}
+      >
+        Show archived units
+      </Switch>
+      {archive ? (
+        <>
+          <p>
+            Barrows and Dehm reported 1,470 values that the archive stores a
+            million times too low. Orange marks affected samples.{" "}
+            {fixed ? "This sample is affected." : "This sample is unchanged."}
+          </p>
+          <Rows
+            items={[
+              ["LightGBM R²", "0.456 → −0.088"],
+              ["Target variance", "3.81 → 1.92"],
+              ["MAE", "1.048 → 1.054"],
+            ]}
+          />
+          <small>
+            Changing units changes variance, so the R² values aren’t directly
+            comparable.
+          </small>
+        </>
+      ) : (
+        <>
+          <h2>Two-part Physics · Held-out study</h2>
+          <Output p={s[12]} level={s[13]} />
+          <Rows
+            items={[["Baseline · all samples", fmt(s[8]) + " pieces/m³"]]}
+          />
+          <small>
+            {s[7] === 0
+              ? "No plastic was detected. The conditional level is not scored here."
+              : "Compare the measured value with the stage 2 estimate."}{" "}
+            Neither stage trained on this study.
+          </small>
+        </>
+      )}
+    </>
+  );
+}
+function Guide({ dialog }) {
+  return (
+    <dialog ref={dialog}>
+      <Icon label="Close" onClick={() => dialog.current.close()}>
+        <X />
+      </Icon>
+      <h1>Presentation guide</h1>
+      <h2>Ocean drift</h2>
+      <p>
+        Run the seeded simulation. Each step applies five days of annual mean
+        NOAA currents and 0.15° Gaussian diffusion. Particles wrap at the date
+        line and reject moves onto land. The heatmap is the fixed, smoothed
+        five-year Python reference field, not a live concentration measurement.
+      </p>
+      <h2>Model lab</h2>
+      <p>
+        Pick two ocean locations with a surface net, then switch to a pump.
+        Sampling protocol drives both stages; only the net concentration gets a
+        drift offset. This lab runs the fitted trees locally.
+      </p>
+      <h2>Samples and results</h2>
+      <p>
+        Compare a held-out prediction to a measurement. Toggle archived units to
+        show why corrections matter. Finish with Results: separating
+        non-detections helps estimate positive concentrations but doesn’t solve
+        detection.
+      </p>
+      <small>
+        1–4: views · Space: play/pause · P: focus · A: rotate · R: reset view
+        <br />
+        Arnab Chakraborty & Gourab Adhikari · NOAA NCEI · Global Drifter Program
+        v3.10 (Laurindo et al., CC BY 4.0) · Natural Earth
+      </small>
+    </dialog>
+  );
+}
 function App() {
   const [page, setPage] = useState(0),
     [scene, setScene] = useState(),
     [error, setError] = useState(false),
     [index, select] = useState(0),
-    [day, setDay] = useState(0),
+    [cell, setCell] = useState(0),
     [running, play] = useState(false),
     [speed, setSpeed] = useState(1),
-    [layers, setLayers] = useState([true, true, false]),
-    [full, setFull] = useState(false);
+    [layers, setLayers] = useState([true, true, false, true]),
+    [full, setFull] = useState(false),
+    [focus, setFocus] = useState(false),
+    [spin, setSpin] = useState(false),
+    [stats, setStats] = useState({ step: 0, share: 0 }),
+    [archive, setArchive] = useState(false),
+    [seed, setSeed] = useState(1),
+    [settings, setSettings] = useState(defaults),
+    [region, setRegion] = useState("");
   const canvas = useRef(),
     help = useRef(),
     clock = useRef(0);
-  const sample = scene?.samples[index];
   function go(i) {
     play(false);
     setPage(i);
-  }
-  function seek(n) {
-    clock.current = n;
-    setDay(Math.floor(n));
+    setFocus(false);
+    setSpin(false);
+    setRegion("");
   }
   function toggle() {
-    if (clock.current >= 1825) seek(0);
-    if (!layers[0]) setLayers([true, ...layers.slice(1)]);
+    if (!scene) return;
+    if (clock.current >= 365) clock.current = 0;
     play(!running);
   }
+  function reset() {
+    setSpin(false);
+    setRegion("");
+    scene?.reset();
+  }
+  function fly(i) {
+    setRegion(i);
+    setSpin(false);
+    if (i === "") return reset();
+    const [, x, y] = gyres[i];
+    if (page === 1) setCell(nearest(scene.grid, x, y));
+    else scene.fly(x, y, 1.45);
+  }
   useEffect(() => {
-    globe(canvas.current, select)
-      .then(setScene)
+    globe(canvas.current, select, setCell)
+      .then((s) => {
+        setCell(nearest(s.grid, -45, 28));
+        setScene(s);
+      })
       .catch((e) => {
         console.error(e);
         setError(true);
@@ -71,28 +387,68 @@ function App() {
     document.onfullscreenchange = () => setFull(!!document.fullscreenElement);
   }, []);
   useEffect(() => {
-    if (!scene) return;
+    function keys(e) {
+      if (
+        help.current.open ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.target.matches("input,select") ||
+        e.repeat
+      )
+        return;
+      const k = e.key.toLowerCase();
+      if (["1", "2", "3", "4"].includes(k)) go(+k - 1);
+      if (page === 3) return;
+      if (k === "p") setFocus((f) => !f);
+      if (k === "a") setSpin((s) => !s);
+      if (k === "r") reset();
+      if (
+        k === " " &&
+        !page &&
+        (!e.target.closest("button") ||
+          e.target.closest("button").classList.contains("play"))
+      ) {
+        e.preventDefault();
+        toggle();
+      }
+    }
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  });
+  useEffect(() => {
+    if (!scene || page === 3) return;
     let id,
-      prev = performance.now();
+      prev = performance.now(),
+      last = "";
     function tick(now) {
       if (running) {
-        seek(
-          Math.min(
-            1825,
-            clock.current +
-              Math.max(0, Math.min(now - prev, 100)) * speed * 0.05,
-          ),
+        clock.current = Math.min(
+          365,
+          clock.current + Math.max(0, Math.min(now - prev, 100)) * speed * 0.01,
         );
-        if (clock.current === 1825) play(false);
+        if (clock.current === 365) play(false);
       }
       prev = now;
-      scene.update(page, index, clock.current / 25, layers);
+      const data = scene.update(
+        page,
+        page === 1 ? cell : page === 2 ? index : 0,
+        clock.current,
+        layers,
+        spin,
+        archive,
+      );
+      const key = data.step + ":" + data.pending + ":" + data.tracked;
+      if (key !== last) {
+        setStats(data);
+        last = key;
+      }
       id = requestAnimationFrame(tick);
     }
     tick(prev);
     return () => cancelAnimationFrame(id);
-  }, [scene, page, index, running, speed, layers]);
-  const random = () => select(Math.floor(Math.random() * scene.samples.length));
+  }, [scene, page, index, cell, running, speed, layers, spin, archive, seed]);
+  const step = Math.max(stats.step, 0);
   return (
     <>
       <header>
@@ -139,133 +495,59 @@ function App() {
           )}
         </div>
       </header>
-      <main>
-        <section className="copy">
-          {page === 0 ? (
-            <>
-              <div className="label">
-                <i />
-                Particle transport
-              </div>
-              <h1>
-                Microplastic <br />
-                drift
-              </h1>
-              <p>
-                Follow 80,000 virtual particles through five years of ocean
-                currents.
-              </p>
-              <div className="layers">
-                <h2>Map layers</h2>
-                {["Drift particles", "Ocean currents", "NOAA samples"].map(
-                  (name, i) => (
-                    <button
-                      key={name}
-                      role="switch"
-                      aria-checked={layers[i]}
-                      onClick={() =>
-                        setLayers(layers.map((v, j) => (i === j ? !v : v)))
-                      }
-                    >
-                      <span className={"key k" + i}>
-                        {i === 1 && <Waves />}
-                      </span>
-                      {name}
-                      <b />
-                    </button>
-                  ),
-                )}
-              </div>
-            </>
-          ) : page === 1 ? (
-            <>
-              <div className="label">
-                <i />
-                16,988 NOAA samples
-              </div>
-              <h1>Sample explorer</h1>
-              {sample && (
-                <>
-                  <p>
-                    Click the globe to inspect the nearest sample. LightGBM
-                    never saw its study during training.
-                  </p>
-                  <h2>
-                    {sample[3]} · {sample[2]}
-                  </h2>
-                  <small>
-                    {sample[9]}
-                    <br />
-                    {sample[1].toFixed(3)}° lat, {sample[0].toFixed(3)}° lon
-                  </small>
-                  <dl>
-                    {[
-                      ["Method", sample[4]],
-                      ["Mesh", sample[5] + " mm"],
-                      [
-                        "Depth",
-                        sample[6] == null ? "Unknown" : sample[6] + " m",
-                      ],
-                      ["Measured", fmt(sample[7]) + " pieces/m³"],
-                      ["Predicted", fmt(sample[8]) + " pieces/m³"],
-                    ].map(([k, v]) => (
-                      <div key={k}>
-                        <dt>{k}</dt>
-                        <dd>{v}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </>
-              )}
-            </>
-          ) : (
-            <>
-              <div className="label">
-                <i />
-                Model validation
-              </div>
-              <h1>Does it work on new studies?</h1>
-              <p>
-                Random splits let the model recognize a survey it has already
-                seen. Holding out entire studies gives a tougher test.
-              </p>
-              <h2>LightGBM · R² on log concentration</h2>
-              {["Random split", "Unseen studies"].map((label, i) => (
-                <div className="bar" key={label}>
-                  {label}
-                  <strong>{i ? "0.456" : "0.763"}</strong>
-                  <div>
-                    <b style={{ width: i ? "45.6%" : "76.3%" }} />
-                  </div>
-                </div>
-              ))}
-              <small>
-                Mean over 10 splits per method, after correcting units in two
-                studies. Higher R² is better.
-              </small>
-            </>
-          )}
-        </section>
-        <section className="visual">
+      <main className={`${focus ? "focus " : ""}page${page}`}>
+        <section className="stage">
+          <div className="maphead">
+            <span>
+              {
+                [
+                  "Lagrangian simulation",
+                  "Five-year accumulation",
+                  "NOAA NCEI",
+                ][page]
+              }
+            </span>
+            <small>
+              {page === 0
+                ? "80,000 particles · 1° grid"
+                : page === 1
+                  ? "Click to probe the nearest ocean cell"
+                  : "Click to inspect the nearest sample"}
+            </small>
+          </div>
           <canvas
             ref={canvas}
             tabIndex="0"
-            aria-label="3D Earth. Rotate with arrow keys, zoom with plus and minus."
+            aria-label="3D Earth. Use arrow keys to rotate and plus or minus to zoom."
             onKeyDown={(e) => {
-              const action = {
+              const a = {
                 ArrowUp: [0, 8],
                 ArrowDown: [0, -8],
                 ArrowLeft: [-8, 0],
                 ArrowRight: [8, 0],
               }[e.key];
-              if (action) {
+              if (a) {
                 e.preventDefault();
-                scene?.rotate(...action);
+                scene?.rotate(...a);
               }
               if (["+", "=", "-"].includes(e.key))
                 scene?.changeZoom(e.key === "-" ? 0.8 : 1.25);
             }}
           />
+          <div className="pins" hidden={page !== 0 || !layers[3]}>
+            {gyres.map(([name], i) => (
+              <button
+                key={name}
+                className="pin"
+                data-pin={i}
+                hidden
+                onClick={() => fly(String(i))}
+              >
+                <i />
+                {name}
+              </button>
+            ))}
+          </div>
           {!scene && (
             <div className="load">
               {error ? (
@@ -278,140 +560,245 @@ function App() {
               )}
             </div>
           )}
-          <div className="zoom">
+          <div className="maptools">
+            <Icon
+              label={focus ? "Show controls (P)" : "Focus mode (P)"}
+              onClick={() => setFocus(!focus)}
+            >
+              {focus ? <PanelRightOpen /> : <PanelRightClose />}
+            </Icon>
+            <Icon
+              label="Auto-rotate (A)"
+              aria-pressed={spin}
+              onClick={() => setSpin(!spin)}
+            >
+              <Rotate3D />
+            </Icon>
+            <Icon label="Reset view (R)" onClick={reset}>
+              <LocateFixed />
+            </Icon>
             <Icon label="Zoom in" onClick={() => scene?.changeZoom(1.25)}>
               <Plus />
             </Icon>
             <Icon label="Zoom out" onClick={() => scene?.changeZoom(0.8)}>
               <Minus />
             </Icon>
-            <Icon label="Reset view" onClick={() => scene?.reset()}>
-              <LocateFixed />
-            </Icon>
           </div>
-          <small className="hint">
-            <Mouse />
-            {page
-              ? "NOAA sampling sites · Selected sample in white"
-              : "Drag to rotate · Scroll to zoom"}
-          </small>
-        </section>
-      </main>
-      <footer>
-        {!page ? (
-          <>
-            <div className="controls">
-              <button className="primary" disabled={!scene} onClick={toggle}>
-                {running ? <Pause /> : <Play />}
-                {running
-                  ? "Pause"
-                  : day === 1825
-                    ? "Replay"
-                    : day
-                      ? "Resume"
-                      : "Run simulation"}
-              </button>
-              <Icon
-                label="Restart timeline"
-                onClick={() => {
-                  play(false);
-                  seek(0);
-                }}
-              >
-                <RotateCcw />
-              </Icon>
-              <label className="speed">
-                {speed}×<ChevronDown />
-                <select
-                  aria-label="Playback speed"
-                  value={speed}
-                  onChange={(e) => setSpeed(+e.target.value)}
-                >
-                  {[0.5, 1, 2, 4].map((s) => (
-                    <option key={s} value={s}>
-                      {s}×
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="timeline">
-              <input
-                type="range"
-                aria-label="Simulation day"
-                min="0"
-                max="1825"
-                value={day}
-                style={{ "--fill": day / 18.25 + "%" }}
-                onChange={(e) => {
-                  play(false);
-                  seek(+e.target.value);
-                }}
-              />
+          {page === 0 && stats.tracked >= 0 && (
+            <div className="tracker">
               <div>
-                {Array.from({ length: 6 }, (_, i) => (
-                  <span key={i}>{i ? "Year " + i : "Start"}</span>
-                ))}
+                Tracer #{stats.tracked + 1}
+                <small>
+                  {Math.round(stats.distance).toLocaleString("en-US")} km
+                  traveled
+                </small>
               </div>
+              <Icon label="Clear tracer" onClick={() => scene.clearTrace()}>
+                <X />
+              </Icon>
             </div>
-            <div className="day">
-              Day {day.toLocaleString("en-US")}
-              <small> / 1,825</small>
-            </div>
-          </>
-        ) : (
-          <>
-            <button onClick={() => go(page - 1)}>
-              <ArrowLeft />
-              {tabs[page - 1]}
-            </button>
-            {page === 1 ? (
-              <button disabled={!scene} onClick={random}>
-                <Shuffle />
-                Random sample
-              </button>
+          )}
+          <div className="legend">
+            {page === 2 ? (
+              <>
+                <span className="dot" />
+                {archive ? "Other" : "Detected"}
+                <span className="dot warm" />
+                {archive ? "Corrected rows" : "Not detected"}
+              </>
+            ) : page === 1 || layers[2] ? (
+              <>
+                <span>Log density · 0</span>
+                <b className="thermal" />
+                4.82
+              </>
+            ) : layers[0] ? (
+              <>
+                <span>Speed · 0</span>
+                <b />≥ 0.27 m/s
+              </>
             ) : (
-              <span>72 studies · NOAA NCEI</span>
+              <>
+                <Move />
+                Drag to rotate
+              </>
             )}
-            <button className="primary" onClick={() => go((page + 1) % 3)}>
-              {page === 1 ? "See findings" : "Back to simulation"}
+          </div>
+        </section>
+        {page !== 3 && (
+          <aside>
+            {page === 0 ? (
+              <>
+                <div className="row">
+                  <h1>Particle drift</h1>
+                  <span className={"status " + (running ? "active" : "")}>
+                    {stats.pending
+                      ? "Computing"
+                      : running
+                        ? "Running"
+                        : step === 365
+                          ? "Complete"
+                          : step
+                            ? "Paused"
+                            : "Ready"}
+                  </span>
+                </div>
+                <p>
+                  Run five years of drift. Click the globe to trace an
+                  individual particle’s path.
+                </p>
+                <div className="zone telemetry">
+                  <div className="row">
+                    <h2>In accumulation zones</h2>
+                    <strong>{pct(stats.share)}</strong>
+                  </div>
+                  <div className="meter">
+                    <b style={{ width: pct(stats.share) }} />
+                  </div>
+                  <small>
+                    Share of particles in the top 10% of ocean cells by
+                    reference density.
+                  </small>
+                </div>
+                <div className="zone">
+                  <h2>Map layers</h2>
+                  {[
+                    "Particles",
+                    "Current vectors",
+                    "Five-year density",
+                    "Gyre markers",
+                  ].map((name, i) => {
+                    const I = [Scan, Wind, Layers, MapPin][i];
+                    return (
+                      <Switch
+                        key={name}
+                        value={layers[i]}
+                        onClick={() =>
+                          setLayers(layers.map((v, j) => (i === j ? !v : v)))
+                        }
+                      >
+                        <I />
+                        {name}
+                      </Switch>
+                    );
+                  })}
+                </div>
+                <div className="row gyre">
+                  <Compass />
+                  <Choose
+                    label="Focus on a gyre"
+                    value={region}
+                    onChange={(e) => fly(e.target.value)}
+                  >
+                    <option value="">Global view</option>
+                    {gyres.map(([name], i) => (
+                      <option key={name} value={i}>
+                        {name} gyre
+                      </option>
+                    ))}
+                  </Choose>
+                </div>
+                <button className="next" onClick={() => go(1)}>
+                  Explore Two-part Physics <ArrowRight />
+                </button>
+              </>
+            ) : (
+              scene &&
+              (page === 1 ? (
+                <Lab {...{ scene, cell, setCell, settings, setSettings }} />
+              ) : (
+                <Samples {...{ scene, index, select, archive, setArchive }} />
+              ))
+            )}
+          </aside>
+        )}
+        {page === 3 && <Findings scene={scene} go={go} />}
+      </main>
+      {page === 0 ? (
+        <footer>
+          <div className="controls">
+            <Icon
+              label={running ? "Pause" : "Run simulation"}
+              className="play"
+              disabled={!scene}
+              onClick={toggle}
+            >
+              {running ? <Pause /> : <Play />}
+            </Icon>
+            <Icon
+              label="Restart timeline"
+              onClick={() => {
+                play(false);
+                clock.current = 0;
+              }}
+            >
+              <RotateCcw />
+            </Icon>
+            <Choose
+              label="Playback speed"
+              value={speed}
+              onChange={(e) => setSpeed(+e.target.value)}
+            >
+              {[0.5, 1, 2, 4, 6].map((s) => (
+                <option key={s} value={s}>
+                  {s}×
+                </option>
+              ))}
+            </Choose>
+          </div>
+          <div className="timeline">
+            <input
+              type="range"
+              aria-label="Simulation step"
+              min="0"
+              max="365"
+              value={stats.pending ? Math.floor(clock.current) : step}
+              style={{ "--fill": step / 3.65 + "%" }}
+              onChange={(e) => {
+                play(false);
+                clock.current = +e.target.value;
+              }}
+            />
+            <div>
+              {Array.from({ length: 6 }, (_, i) => (
+                <span key={i}>{i ? "Year " + i : "Release"}</span>
+              ))}
+            </div>
+          </div>
+          <div className="day">
+            Day {(step * 5).toLocaleString("en-US")}
+            <small>Step {step} / 365</small>
+          </div>
+          <button
+            className="seed"
+            disabled={!scene}
+            onClick={() => {
+              play(false);
+              clock.current = 0;
+              scene.restart(seed + 1);
+              setSeed(seed + 1);
+            }}
+          >
+            <RefreshCw />
+            Reseed <span>{seed}</span>
+          </button>
+        </footer>
+      ) : (
+        page !== 3 && (
+          <footer className="subfoot">
+            <span>
+              {page === 1
+                ? "Two-part Physics · R² 0.815 on detected samples"
+                : "Study-grouped validation · Fold assignment 1 of 10"}
+            </span>
+            <button className="next" onClick={() => go(page + 1)}>
+              {page === 1 ? "Inspect real samples" : "Compare models"}
               <ArrowRight />
             </button>
-          </>
-        )}
-      </footer>
-      <dialog ref={help}>
-        <Icon label="Close" onClick={() => help.current.close()}>
-          <X />
-        </Icon>
-        <h2>Presenting Pelagos</h2>
-        <h3>Run the drift simulation</h3>
-        <p>
-          Play or scrub through 365 five-day steps. The globe replays positions
-          saved every 25 days, interpolating between them. The model uses annual
-          mean currents from NOAA’s Global Drifter Program plus random
-          diffusion. These dots are virtual tracers, not measured plastic.
-        </p>
-        <h3>Compare a prediction with a sample</h3>
-        <p>
-          Open Samples and click a location. Each estimate comes from one
-          five-fold study-grouped run. The baseline uses location, time and
-          sampling protocol, not particle paths. A separate experiment uses the
-          final particle density and adds only 0.009 R² to the constrained
-          model.
-        </p>
-        <h3>Explain the drop in accuracy</h3>
-        <p>
-          Open Findings. The apparent advantage of sampling protocol depends
-          heavily on two corrected studies. On external surface-net data, no
-          trained model beat a simple study-average prediction.
-        </p>
-        <small>
-          Arnab Chakraborty & Gourab Adhikari
-          <br />
-          NOAA NCEI · GDP v3.10 (Laurindo et al., CC BY 4.0) · Natural Earth
-        </small>
-      </dialog>
+          </footer>
+        )
+      )}
+      <Guide dialog={help} />
     </>
   );
 }
