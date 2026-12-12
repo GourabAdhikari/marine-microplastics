@@ -1,16 +1,24 @@
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { predict, transport } from "./science.js";
+import { predict, transport, contributions, nearest } from "./science.js";
 const model = JSON.parse(fs.readFileSync("public/physics.json"));
 for (const [family, mesh, depth, lag, p, y] of model.fixtures) {
   const r = predict(model, family, mesh, depth, lag);
+  const { base, terms } = contributions(model, [family, mesh, depth, lag]);
+  assert.ok(Math.abs(terms.reduce((s, v) => s + v, base) - y) < 1e-8);
+  if (family !== "surface net") assert.equal(terms[3], 0);
   assert.ok(Math.abs(r.probability - p) < 1e-8 && Math.abs(r.log - y) < 1e-8);
 }
 const grid = new Float32Array(fs.readFileSync("public/ocean.bin").buffer);
 const a = transport(grid, 2, 500),
   b = transport(grid, 2, 500);
 for (let k = 0; k < 366; k++) assert.deepEqual(a(k > 0), b(k > 0));
+const sources = [nearest(grid, 72, 17), nearest(grid, 143, 34)];
+const original = transport(grid, 42, 200, { sources }),
+  alternative = transport(grid, 42, 200, { sources, diffusion: 0 });
+assert.deepEqual(original(false), alternative(false));
+assert.notDeepEqual(original(true), alternative(true));
 const browser = await chromium.launch({
   channel: "chrome",
   args: ["--enable-unsafe-swiftshader"],
@@ -73,6 +81,40 @@ try {
   await p.waitForSelector("text=1.519");
   await p.click("text=External test");
   await p.click("nav button:first-child");
+  const click = (name) => p.getByRole("button", { name, exact: true }).click();
+  await click("Experiments");
+  await click("India");
+  await click("Japan");
+  await p.getByLabel("Particle count").selectOption("10000");
+  await p.waitForTimeout(700);
+  await click("Pick on globe");
+  await p.locator(".stage canvas").click({ position: { x: 520, y: 380 } });
+  assert.equal(await p.locator(".source").count(), 3);
+  await p.getByLabel("Compare with").selectOption("diffusion");
+  await p.locator(".timeline input").press("End");
+  await p.waitForSelector("text=Step 365 / 365");
+  await shot("split");
+  await click("Layers");
+  await p.getByRole("switch", { name: "Live heatmap" }).click();
+  await shot("live");
+  await click("Experiments");
+  await click("Reset all");
+  await click("Layers");
+  await click("Model lab");
+  await click("Pump");
+  await click("Explain");
+  await p.waitForTimeout(800);
+  await shot("pipeline");
+  await click("Edit protocol");
+  await click("Tour");
+  await click("Pause tour");
+  await shot("tour");
+  for (let i = 1; i <= 5; i++) {
+    await click("Next chapter");
+    await p.waitForSelector(`text=${i + 1} / 6`);
+  }
+  await click("End tour");
+  await click("Ocean drift");
   await p.setViewportSize({ width: 390, height: 844 });
   await shot("phone");
   for (let i = 1; i <= 4; i++) {

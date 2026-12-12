@@ -1,4 +1,5 @@
 import * as T from "three";
+import { densityMap, streamlines } from "./ocean.js";
 import { planet, atmosphere } from "./planet.js";
 import { count, gyres, nearest, cellPosition } from "./science.js";
 const rad = Math.PI / 180,
@@ -46,7 +47,15 @@ export async function globe(canvas, select, probe) {
   field.magFilter = field.minFilter = T.LinearFilter;
   field.wrapS = T.RepeatWrapping;
   field.needsUpdate = true;
+  const density = [densityMap(), densityMap()],
+    currents = streamlines(grid);
+  world.add(currents);
+  let experiment = { n: count, sources: [], compare: "" },
+    split = false,
+    drop = null;
   const uniforms = {
+    live: { value: false },
+    liveMap: { value: density[0].texture },
     earth: { value: earth },
     marble: { value: marble },
     weather: { value: weather },
@@ -91,12 +100,13 @@ export async function globe(canvas, select, probe) {
         size: { value: 1 },
         field: { value: field },
         audit: { value: false },
+        rate: { value: 1 },
       },
-      vertexShader: `uniform float size,mixTime;uniform sampler2D field;uniform bool audit;attribute vec2 startUV,endUV;attribute float detail;varying vec3 tint;void main(){
+      vertexShader: `uniform float size,mixTime,rate;uniform sampler2D field;uniform bool audit;attribute vec2 startUV,endUV;attribute float detail;varying vec3 tint;void main(){
  vec2 delta=endUV-startUV;delta.x-=floor(delta.x+.5);vec2 uvp=startUV+mixTime*delta;
  vec2 xy=(uvp-.5)*vec2(6.2831853,3.14159265);vec3 p=vec3(cos(xy.x)*cos(xy.y),sin(xy.y),-sin(xy.x)*cos(xy.y));
- vec4 mv=modelViewMatrix*vec4(p*1.001,1.);gl_Position=projectionMatrix*mv;if(mv.z < -4.)gl_Position.x=3.;gl_PointSize=size;
- ${sites ? "tint=audit?(detail>1.5?vec3(1.,.55,.22):vec3(.22,.52,.68)):(detail>.5?vec3(.36,1.,.84):vec3(1.,.56,.28));" : "tint=mix(vec3(1.,.84,.49),vec3(1.,.37,.14),texture2D(field,uvp).g);"}
+ vec4 mv=modelViewMatrix*vec4(p*1.001,1.);gl_Position=projectionMatrix*mv;if(mv.z < -4.)gl_Position.x=3.;gl_PointSize=detail>.5&&size<4.?size*1.55:size;
+ ${sites ? "tint=audit?(detail>1.5?vec3(1.,.55,.22):vec3(.22,.52,.68)):(detail>.5?vec3(.36,1.,.84):vec3(1.,.56,.28));" : "tint=detail>.5?(detail<1.5?vec3(1.,.62,.18):detail<2.5?vec3(.25,1.,.84):vec3(1.,.38,.81)):mix(vec3(1.,.84,.49),vec3(1.,.37,.14),texture2D(field,uvp).g*rate);"}
  }`,
       fragmentShader: `varying vec3 tint;void main(){float r=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(tint,1.-smoothstep(.15,1.,r));}`,
     });
@@ -106,6 +116,7 @@ export async function globe(canvas, select, probe) {
     return points;
   }
   const particles = dots(false),
+    comparison = dots(false),
     sites = dots(true),
     locations = samples.map(xyz);
   const marker = new T.Mesh(
@@ -189,9 +200,9 @@ export async function globe(canvas, select, probe) {
   new ResizeObserver(resize).observe(canvas);
   resize();
   function view() {
-    const w = canvas.clientWidth,
+    const w = canvas.clientWidth / (split ? 2 : 1),
       h = canvas.clientHeight,
-      scale = Math.min(w, h) * 0.463 * zoom;
+      scale = Math.min(w, h) * (split ? 0.425 : 0.463) * zoom;
     camera.right = w / 2 / scale;
     camera.left = -camera.right;
     camera.top = h / 2 / scale;
@@ -203,7 +214,25 @@ export async function globe(canvas, select, probe) {
     sites.material.uniforms.size.value = ratio * 5;
     marker.scale.setScalar(1 / zoom);
     tracer.scale.setScalar(0.55 / zoom);
-    renderer.render(scene, camera);
+    const show = particles.visible;
+    comparison.material.uniforms.size.value =
+      particles.material.uniforms.size.value;
+    comparison.material.uniforms.rate.value =
+      experiment.compare === "current" ? 0.5 : 1;
+    renderer.setScissorTest(split);
+    for (let side = 0; side < (split ? 2 : 1); side++) {
+      renderer.setViewport(side * w, 0, w, h);
+      renderer.setScissor(side * w, 0, w, h);
+      particles.visible = !side && show;
+      comparison.visible = !!side && show;
+      uniforms.liveMap.value = density[side].texture;
+      currents.material.uniforms.rate.value =
+        side && experiment.compare === "current" ? 0.5 : 1;
+      renderer.render(scene, camera);
+    }
+    particles.visible = show;
+    comparison.visible = false;
+    renderer.setScissorTest(false);
     dirty = false;
     for (const [pin, pos] of pins) {
       const p = pos.clone().applyMatrix4(world.matrixWorld);
@@ -244,7 +273,8 @@ export async function globe(canvas, select, probe) {
       ray = new T.Raycaster();
     ray.setFromCamera(
       new T.Vector2(
-        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        ((((e.clientX - rect.left) / rect.width) * (split ? 2 : 1)) % 1) * 2 -
+          1,
         1 - ((e.clientY - rect.top) / rect.height) * 2,
       ),
       camera,
@@ -259,8 +289,12 @@ export async function globe(canvas, select, probe) {
     let best = Infinity,
       id = 0;
     if (mode === 0) {
-      if (!frames[displayed]) return;
-      for (let i = 0; i < count; i++) {
+      if (drop) {
+        drop(nearest(grid, hit.uv.x * 360 - 180, hit.uv.y * 180 - 90));
+        return;
+      }
+      if (!frames[displayed] || split) return;
+      for (let i = 0; i < experiment.n; i++) {
         const d = framePosition(displayed, i).distanceToSquared(pos);
         if (d < best) {
           best = d;
@@ -290,14 +324,51 @@ export async function globe(canvas, select, probe) {
   worker.onmessage = ({ data }) => {
     if (data.run === run) frames[data.index] = data;
   };
-  function restart(seed) {
-    run = seed;
+  function restart(seed, options = experiment) {
+    if (options.compare !== experiment.compare) fly(lon, lat, 1);
+    experiment = options;
+    run++;
+    dirty = true;
+    for (const points of [particles, comparison]) {
+      const a = points.geometry.attributes.detail;
+      const groups =
+        points === comparison && experiment.compare === "uniform"
+          ? 0
+          : experiment.sources.length;
+      for (let i = 0; i < experiment.n; i++)
+        a.array[i] = groups ? 1 + (i % groups) : 0;
+      a.needsUpdate = true;
+      points.geometry.setDrawRange(0, experiment.n);
+    }
     frames = [];
     last = -1;
     tracked = -1;
     trackedStep = -1;
     requested = 1;
-    worker.postMessage({ grid, run, target: 1 });
+    worker.postMessage({ grid, run, seed, ...experiment, target: 1 });
+  }
+  // Count tracers inside a 10-degree great-circle radius, not a gyre boundary.
+  function regionalCount(snapshot, region) {
+    snapshot.counts ??= {};
+    if (region in snapshot.counts) return snapshot.counts[region];
+    const [, x, y] = gyres[region],
+      a = Math.sin(y * rad),
+      b = Math.cos(y * rad),
+      threshold = Math.cos(10 * rad);
+    let total = 0;
+    const uv = snapshot.frame;
+    for (let i = 0; i < uv.length; i += 2) {
+      const lat = (uv[i + 1] * 180) / 65535 - 90;
+      if (Math.abs(lat - y) > 10) continue;
+      const lon = (uv[i] * 360) / 65535 - 180;
+      if (
+        a * Math.sin(lat * rad) +
+          b * Math.cos(lat * rad) * Math.cos((lon - x) * rad) >=
+        threshold
+      )
+        total++;
+    }
+    return (snapshot.counts[region] = total);
   }
   restart(1);
   return {
@@ -326,7 +397,20 @@ export async function globe(canvas, select, probe) {
             : [-34, 17]),
       );
     },
-    update(page, index, time, layers, spin, audit, satellite) {
+    update(
+      page,
+      index,
+      time,
+      layers,
+      spin,
+      audit,
+      satellite,
+      onDrop,
+      playing,
+      region,
+    ) {
+      drop = onDrop;
+      split = !page && !!experiment.compare;
       const now = performance.now(),
         dt = Math.min(80, now - previous);
       previous = now;
@@ -362,17 +446,30 @@ export async function globe(canvas, select, probe) {
       const available = Math.min(time, frames.length - 1),
         k = Math.floor(available);
       displayed = k;
-      const showTrace = tracked >= 0 && k >= 0 && page === 0;
+      const showTrace = tracked >= 0 && k >= 0 && page === 0 && !split;
+      const other = (i) =>
+        experiment.compare === "year" ? frames[Math.min(73, i)] : frames[i]?.b;
+      if (!page && k >= 0 && layers[4]) {
+        density[0].update(frames[k].frame);
+        if (split) density[1].update(other(k)?.frame);
+      }
+      if (!page && layers[1] && playing && !reduced.matches) {
+        currents.material.uniforms.clock.value += dt * 0.00044;
+        dirty = true;
+      }
       if (showTrace) trace(k);
       if (k >= 0 && page === 0) {
         if (last !== k) {
-          const attrs = particles.geometry.attributes;
-          for (const [attr, i] of [
-            [attrs.startUV, k],
-            [attrs.endUV, Math.min(365, k + 1)],
-          ]) {
-            attr.array.set((frames[i] || frames[k]).frame);
-            attr.needsUpdate = true;
+          for (const points of split ? [particles, comparison] : [particles]) {
+            const attrs = points.geometry.attributes;
+            const get = points === particles ? (i) => frames[i] : other;
+            for (const [attr, i] of [
+              [attrs.startUV, k],
+              [attrs.endUV, Math.min(365, k + 1)],
+            ]) {
+              attr.array.set((get(i) || get(k)).frame);
+              attr.needsUpdate = true;
+            }
           }
           last = frames[k + 1] || k === 365 ? k : -1;
           dirty = true;
@@ -380,6 +477,7 @@ export async function globe(canvas, select, probe) {
         const mix = particles.material.uniforms.mixTime;
         if (mix.value !== available - k) {
           mix.value = available - k;
+          comparison.material.uniforms.mixTime.value = mix.value;
           dirty = true;
         }
       }
@@ -392,7 +490,13 @@ export async function globe(canvas, select, probe) {
         [marker, "visible", !!page],
         [uniforms.satellite, "value", satellite],
         [uniforms.currents, "value", !page && layers[1]],
-        [uniforms.heat, "value", page === 1 || (!page && layers[2])],
+        [currents, "visible", !page && layers[1]],
+        [uniforms.live, "value", !page && layers[4] && k >= 0],
+        [
+          uniforms.heat,
+          "value",
+          page === 1 || (!page && (layers[2] || (layers[4] && k >= 0))),
+        ],
       ]) {
         if (obj[key] !== value) {
           obj[key] = value;
@@ -400,11 +504,15 @@ export async function globe(canvas, select, probe) {
         }
       }
       if (dirty) view();
+      const local =
+        region !== "" && k >= 0 ? regionalCount(frames[k], region) : 0;
       return {
+        local,
         step: k,
         tracked,
         distance,
         share: frames[k]?.share || 0,
+        other: split ? other(k)?.share || 0 : 0,
         pending: k < Math.floor(time),
       };
     },

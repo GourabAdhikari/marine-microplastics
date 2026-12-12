@@ -1,0 +1,314 @@
+.legend .flow-scale {
+  background: linear-gradient(90deg, #1fa8ff, #bdfffc);
+}
+.tour-start,
+.explain,
+.place {
+  background: var(--hover);
+  color: var(--a);
+}
+.tour-start svg {
+  width: 15px;
+  fill: currentColor;
+}
+.tour-start {
+  margin-right: 8px;
+  gap: 6px;
+}
+.mode-switch button {
+  font-size: 0.9rem;
+}
+.experiments,
+.pipeline {
+  display: grid;
+  gap: 12px;
+}
+.experiments .row button,
+.pipeline > button {
+  padding: 4px 0;
+  font-size: 0.82rem;
+  color: var(--a);
+}
+.experiments .segments {
+  flex-wrap: wrap;
+}
+.experiments label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: center;
+  font-size: 0.85rem;
+}
+.experiments select {
+  min-width: 0;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--raised);
+}
+.experiments .source button {
+  color: white;
+}
+.experiments .source svg {
+  width: 15px;
+}
+.swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff9e2e;
+}
+.s1 {
+  background: #40ffd6;
+}
+.s2 {
+  background: #ff61cf;
+}
+.picking canvas {
+  cursor: crosshair;
+}
+.pick-banner {
+  position: absolute;
+  top: 4%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  white-space: nowrap;
+  background: var(--panel);
+  color: var(--a);
+  border: 1px solid currentColor;
+}
+.pick-banner:hover {
+  background: var(--raised);
+}
+.split .maphead,
+.split .pins {
+  display: none;
+}
+.split-labels {
+  position: absolute;
+  top: 12%;
+  width: 100%;
+  display: flex;
+  z-index: 1;
+  pointer-events: none;
+  justify-content: space-around;
+}
+.split-labels span {
+  font-size: 0.84rem;
+  font-weight: 540;
+  background: var(--base);
+  padding: 5px 8px;
+  border-radius: 5px;
+}
+.split:after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: 1px;
+  background: var(--edge);
+  pointer-events: none;
+}
+.split .maptools {
+  top: 2%;
+  display: flex;
+}
+.split .maptools button {
+  width: 33px;
+  height: 33px;
+}
+.pipeline > button {
+  justify-self: start;
+}
+.pipeline > div {
+  border-top: 1px solid var(--edge);
+  padding-top: 12px;
+}
+.pipeline strong {
+  color: var(--a);
+  font-size: 1.12rem;
+}
+.pipeline h2 {
+  margin-bottom: 6px;
+}
+.pipeline h2 strong {
+  float: right;
+}
+.term {
+  display: grid;
+  grid-template-columns: 64px 1fr 60px;
+  text-align: right;
+  gap: 8px;
+  font-size: 0.81rem;
+  margin: 8px 0;
+  align-items: center;
+}
+.term span {
+  text-align: left;
+}
+.term i {
+  height: 7px;
+  background: var(--hover);
+  position: relative;
+}
+.term i:before {
+  position: absolute;
+  content: "";
+  left: 50%;
+  width: 1px;
+  background: var(--dim);
+  height: 13px;
+  top: -3px;
+}
+.term b {
+  display: block;
+  height: 100%;
+  position: absolute;
+}
+.tour {
+  gap: 16px;
+  padding-block: 14px;
+}
+.tour small {
+  max-width: 90ch;
+}
+.tour h2 {
+  color: var(--a);
+  margin-bottom: 3px;
+}
+.tour .controls {
+  flex: none;
+  gap: 3px;
+}
+.tour button:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+.tour button {
+  padding: 8px;
+}
+.tour .controls button:last-child {
+  margin-left: 8px;
+  color: white;
+}
+.explain {
+  font-size: 0.8rem;
+  padding: 7px 9px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pipeline > div {
+    animation: reveal 0.42s ease-out backwards;
+  }
+  .pipeline > div:nth-child(3) {
+    animation-delay: 0.22s;
+  }
+  .pipeline > div:nth-child(4) {
+    animation-delay: 0.44s;
+  }
+  .pipeline > div:nth-child(5) {
+    animation-delay: 0.66s;
+  }
+  .tour > div:first-child {
+    animation: reveal 0.35s ease-out;
+  }
+  @keyframes reveal {
+    from {
+      opacity: 0.25;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+@media (max-height: 820px) {
+  .experiments,
+  .pipeline {
+    gap: 8px;
+  }
+  .experiments .source button {
+    padding: 1px 0;
+  }
+  .pipeline > div {
+    padding-top: 8px;
+  }
+  .pipeline small {
+    font-size: 0.77rem;
+  }
+  .pipeline h2 {
+    margin-bottom: 3px;
+  }
+  .page0 aside {
+    gap: 10px;
+  }
+  .mode-switch button {
+    padding: 6px 0;
+  }
+}
+@media (max-width: 1070px) {
+  .tour-start {
+    padding: 6px;
+    gap: 3px;
+    margin: 0;
+  }
+  .tools .icon {
+    width: 33px;
+  }
+  .split-labels span {
+    font-size: 0.76rem;
+  }
+  .explain {
+    padding: 6px;
+  }
+}
+@media (max-width: 860px) {
+  .tour {
+    flex-direction: column;
+    align-items: start;
+    gap: 4px;
+  }
+  .tour .controls {
+    align-self: center;
+  }
+  .split-labels {
+    top: 18%;
+  }
+  .split-labels span {
+    font-size: 0.7rem;
+    max-width: 46%;
+    text-align: center;
+  }
+  .pick-banner {
+    top: 18%;
+  }
+  .tour-start {
+    padding-inline: 10px;
+  }
+  .experiments {
+    gap: 14px;
+  }
+  .pipeline {
+    gap: 13px;
+  }
+  .page0 aside {
+    gap: 16px;
+  }
+  .tour {
+    position: sticky;
+    bottom: 0;
+    background: var(--base);
+    z-index: 2;
+  }
+  .legend .flow-scale {
+    width: 35px;
+  }
+  .split .legend {
+    gap: 6px;
+  }
+  .split .legend b {
+    width: 42px;
+  }
+}

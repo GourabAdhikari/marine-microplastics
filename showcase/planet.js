@@ -24,7 +24,8 @@ export function planet(uniforms) {
       varying vec2 v;
       varying vec3 normalView;
       uniform sampler2D earth,marble,weather,flow,field;
-      uniform bool currents,heat,satellite;
+      uniform bool currents,heat,satellite,live;
+      uniform sampler2D liveMap;
       ${lighting}
       void main(){
         vec3 n=normalize(normalView);
@@ -52,12 +53,13 @@ export function planet(uniforms) {
         }else{
           col=texture2D(earth,v).rgb*(.77+.29*light);
         }
+        if(live)f.r=texture2D(liveMap,v).r;
         if(heat){
           vec3 thermal=mix(vec3(.02,.22,.46),vec3(.12,.94,.76),smoothstep(.01,.38,f.r));
           thermal=mix(thermal,vec3(1.,.49,.16),smoothstep(.35,.83,f.r));
           col=mix(col,thermal,f.b*.95);
         }
-        if(currents)col+=texture2D(flow,v).r*vec3(.14,.52,.73);
+        if(currents)col+=texture2D(flow,v).r*vec3(.06,.19,.28);
         float rim=.15+.85*smoothstep(-.46,.76,incidence);
         col+=rim*(air(incidence)*pow(edge,3.)*.78+vec3(.81,.9,1.)*pow(edge,12.));
         gl_FragColor=vec4(col,1.);

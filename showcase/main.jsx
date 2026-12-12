@@ -36,6 +36,15 @@ import "./style.css";
 import { globe } from "./globe";
 import { gyres, nearest, cellPosition, predict } from "./science";
 import Findings from "./Findings";
+import {
+  Experiments,
+  initial,
+  SplitLabels,
+  Pipeline,
+  Tour,
+  chapters,
+} from "./Experiments";
+import "./experiments.css";
 const tabs = ["Ocean drift", "Model lab", "Samples", "Results"],
   icons = [Orbit, FlaskConical, MapPin, ChartNoAxesColumn];
 const fmt = (n) =>
@@ -105,7 +114,15 @@ function Output({ p, level }) {
     </div>
   );
 }
-function Lab({ scene, cell, setCell, settings, setSettings }) {
+function Lab({
+  scene,
+  cell,
+  setCell,
+  settings,
+  setSettings,
+  explain,
+  setExplain,
+}) {
   const { family, mesh, depth } = settings,
     lag = scene.grid[4 * cell + 2],
     { probability, offset, log } = predict(
@@ -115,9 +132,23 @@ function Lab({ scene, cell, setCell, settings, setSettings }) {
       depth,
       lag,
     );
+  if (explain)
+    return (
+      <Pipeline
+        model={scene.model}
+        settings={settings}
+        lag={lag}
+        close={() => setExplain(false)}
+      />
+    );
   return (
     <>
-      <h1>Two-part Physics</h1>
+      <div className="row">
+        <h1>Two-part Physics</h1>
+        <button className="explain" onClick={() => setExplain(true)}>
+          Explain
+        </button>
+      </div>
       <p>Choose an ocean cell, then change how you collect the sample.</p>
       <div className="zone">
         <div className="row">
@@ -304,14 +335,24 @@ function Guide({ dialog }) {
       <p>
         Run the seeded simulation. Each step applies five days of annual mean
         NOAA currents and 0.15° Gaussian diffusion. Particles wrap at the date
-        line and reject moves onto land. The heatmap is the fixed, smoothed
-        five-year Python reference field, not a live concentration measurement.
+        line and reject moves onto land. Click a single globe to trace a
+        particle. Animated lines show current direction, not travel time. Live
+        heat shows smoothed counts at the current step; five-year density is the
+        fixed Python reference field. Neither measures plastic concentration.
+      </p>
+      <h2>Experiments and tour</h2>
+      <p>
+        Place up to three sources, then compare runs using one seed and
+        timeline. A and B show the share of tracers in the densest tenth of
+        reference cells. The Tour starts a fresh run. Use the arrows to change
+        chapters and Escape to exit.
       </p>
       <h2>Model lab</h2>
       <p>
         Pick two ocean locations with a surface net, then switch to a pump.
         Sampling protocol drives both stages; only the net concentration gets a
-        drift offset. This lab runs the fitted trees locally.
+        drift offset. Select Explain to see how the fitted trees change the
+        estimate relative to a reference net.
       </p>
       <h2>Samples and results</h2>
       <p>
@@ -341,7 +382,13 @@ function App() {
     [cell, setCell] = useState(0),
     [running, play] = useState(false),
     [speed, setSpeed] = useState(1),
-    [layers, setLayers] = useState([true, true, false, true]),
+    [layers, setLayers] = useState([true, true, false, true, false]),
+    [config, setConfig] = useState(initial),
+    [experiments, setExperiments] = useState(false),
+    [picking, setPicking] = useState(false),
+    [explain, setExplain] = useState(false),
+    [chapter, setChapter] = useState(-1),
+    [paused, setPaused] = useState(false),
     [satellite, setSatellite] = useState(true),
     [full, setFull] = useState(false),
     [focus, setFocus] = useState(false),
@@ -354,13 +401,89 @@ function App() {
   const canvas = useRef(),
     help = useRef(),
     clock = useRef(0);
+  function apply(next) {
+    play(false);
+    clock.current = 0;
+    setConfig(next);
+    setPicking(false);
+    scene.restart(seed, next);
+    scene.clearTrace();
+    setRegion("");
+    setSpin(false);
+    setLayers((v) => [true, v[1], false, v[3], false]);
+  }
+  function add(id) {
+    setPicking(false);
+    if (config.sources.length >= 3) return;
+    if (!config.sources.includes(id))
+      apply({ ...config, sources: [...config.sources, id] });
+    scene.fly(...cellPosition(id), 1.15);
+  }
   function go(i) {
+    setPicking(false);
+    setExplain(false);
+    setChapter(-1);
     play(false);
     setPage(i);
     setFocus(false);
     setSpin(false);
     setRegion("");
   }
+  function tour(i) {
+    if (i < 0) {
+      setChapter(-1);
+      play(false);
+      setFocus(false);
+      setSpin(false);
+      setSpeed(1);
+      setLayers([true, true, false, true, false]);
+      return;
+    }
+    const dest = [0, 0, 0, 2, 1, 3][i];
+    go(dest);
+    setChapter(i);
+    setPaused(false);
+    setArchive(false);
+    setExperiments(false);
+    setSatellite(true);
+    if (i === 0) {
+      apply(initial);
+      setLayers([false, true, false, false, false]);
+      setSpin(!matchMedia("(prefers-reduced-motion: reduce)").matches);
+      setFocus(true);
+      scene.reset();
+    }
+    if (i === 1) {
+      clock.current = 0;
+      scene.reset();
+      setSpeed(4);
+      setFocus(true);
+      setLayers([true, true, false, false, false]);
+      play(true);
+    }
+    if (i === 2) {
+      clock.current = 365;
+      setLayers([false, false, false, true, true]);
+      setRegion("0");
+      scene.fly(-45, 28, 1.35);
+    }
+    if (i === 3) select(0);
+    if (i === 4) {
+      setCell(nearest(scene.grid, -45, 28));
+      setSettings(defaults);
+      setExplain(true);
+    }
+  }
+  useEffect(() => {
+    if (chapter < 0 || paused || chapter === chapters.length - 1) return;
+    if (chapter === 1 && (stats.step !== 365 || stats.pending)) return;
+    if (chapter === 2 && stats.pending) return;
+    const timer = setTimeout(
+      () => tour(chapter + 1),
+      [5000, 800, 7000, 8500, 10500][chapter],
+    );
+    return () => clearTimeout(timer);
+  }, [chapter, paused, chapter === 1 && stats.step === 365, stats.pending]);
   function toggle() {
     if (!scene) return;
     if (clock.current >= 365) clock.current = 0;
@@ -403,6 +526,18 @@ function App() {
       )
         return;
       const k = e.key.toLowerCase();
+      if (chapter >= 0) {
+        if (k === "escape") tour(-1);
+        if (k === "arrowright" && chapter < chapters.length - 1)
+          tour(chapter + 1);
+        if (k === "arrowleft" && chapter > 0) tour(chapter - 1);
+        if (k === " " && !e.target.closest("button")) {
+          e.preventDefault();
+          setPaused(!paused);
+        }
+        return;
+      }
+      if (k === "escape") setPicking(false);
       if (["1", "2", "3", "4"].includes(k)) go(+k - 1);
       if (page === 3) return;
       if (k === "p") setFocus((f) => !f);
@@ -427,7 +562,7 @@ function App() {
       prev = performance.now(),
       last = "";
     function tick(now) {
-      if (running) {
+      if (running && !(chapter >= 0 && paused)) {
         clock.current = Math.min(
           365,
           clock.current + Math.max(0, Math.min(now - prev, 100)) * speed * 0.01,
@@ -440,9 +575,12 @@ function App() {
         page === 1 ? cell : page === 2 ? index : 0,
         clock.current,
         layers,
-        spin,
+        spin && !(chapter >= 0 && paused),
         archive,
         satellite,
+        picking ? add : null,
+        (running || chapter === 0) && !(chapter >= 0 && paused),
+        region,
       );
       const key = data.step + ":" + data.pending + ":" + data.tracked;
       if (key !== last) {
@@ -465,6 +603,11 @@ function App() {
     archive,
     seed,
     satellite,
+    config,
+    picking,
+    chapter,
+    paused,
+    region,
   ]);
   const step = Math.max(stats.step, 0);
   return (
@@ -490,10 +633,21 @@ function App() {
           })}
         </nav>
         <div className="tools">
+          {chapter < 0 && (
+            <button
+              className="tour-start"
+              disabled={!scene}
+              onClick={() => tour(0)}
+            >
+              <Play />
+              Tour
+            </button>
+          )}
           <Icon
             label="Presentation guide"
             onClick={() => {
-              play(false);
+              if (chapter >= 0) setPaused(true);
+              else play(false);
               help.current.showModal();
             }}
           >
@@ -514,7 +668,21 @@ function App() {
         </div>
       </header>
       <main className={`${focus ? "focus " : ""}page${page}`}>
-        <section className="stage">
+        <section
+          className={
+            "stage" +
+            (page === 0 && config.compare ? " split" : "") +
+            (picking ? " picking" : "")
+          }
+        >
+          {page === 0 && config.compare && (
+            <SplitLabels config={config} stats={stats} />
+          )}
+          {picking && (
+            <button className="pick-banner" onClick={() => setPicking(false)}>
+              Pick an ocean cell <X />
+            </button>
+          )}
           <div className="maphead">
             <span>
               {
@@ -527,7 +695,7 @@ function App() {
             </span>
             <small>
               {page === 0
-                ? "80,000 particles · 1° grid"
+                ? `${config.n.toLocaleString("en-US")} particles · 1° grid`
                 : page === 1
                   ? "Click to probe the nearest ocean cell"
                   : "Click to inspect the nearest sample"}
@@ -552,7 +720,10 @@ function App() {
                 scene?.changeZoom(e.key === "-" ? 0.8 : 1.25);
             }}
           />
-          <div className="pins" hidden={page !== 0 || !layers[3]}>
+          <div
+            className="pins"
+            hidden={page !== 0 || !layers[3] || !!config.compare || picking}
+          >
             {gyres.map(([name], i) => (
               <button
                 key={name}
@@ -635,16 +806,36 @@ function App() {
                 <span className="dot warm" />
                 {archive ? "Corrected rows" : "Not detected"}
               </>
+            ) : page === 0 && layers[4] ? (
+              <>
+                <span>Live · 0</span>
+                <b className="thermal" />
+                ≥40 / cell
+              </>
             ) : page === 1 || layers[2] ? (
               <>
                 <span>Log density · 0</span>
                 <b className="thermal" />
                 4.82
               </>
+            ) : layers[0] && config.sources.length ? (
+              <>
+                {config.sources.map((id, i) => (
+                  <span key={id}>
+                    <i className={"swatch s" + i} /> Site {i + 1}
+                  </span>
+                ))}
+              </>
             ) : layers[0] ? (
               <>
                 <span>Speed · 0</span>
                 <b />≥ 0.27 m/s
+              </>
+            ) : layers[1] ? (
+              <>
+                <span>Current speed · 0</span>
+                <b className="flow-scale" />
+                ≥0.27 m/s
               </>
             ) : (
               <>
@@ -672,61 +863,102 @@ function App() {
                             : "Ready"}
                   </span>
                 </div>
-                <p>
-                  Run five years of drift. Click the globe to trace an
-                  individual particle’s path.
-                </p>
-                <div className="zone telemetry">
-                  <div className="row">
-                    <h2>In accumulation zones</h2>
-                    <strong>{pct(stats.share)}</strong>
-                  </div>
-                  <div className="meter">
-                    <b style={{ width: pct(stats.share) }} />
-                  </div>
-                  <small>
-                    Share of particles in the top 10% of ocean cells by
-                    reference density.
-                  </small>
-                </div>
-                <div className="zone">
-                  <h2>Map layers</h2>
-                  {[
-                    "Particles",
-                    "Current vectors",
-                    "Five-year density",
-                    "Gyre markers",
-                  ].map((name, i) => {
-                    const I = [Scan, Wind, Layers, MapPin][i];
-                    return (
-                      <Switch
-                        key={name}
-                        value={layers[i]}
-                        onClick={() =>
-                          setLayers(layers.map((v, j) => (i === j ? !v : v)))
-                        }
-                      >
-                        <I />
-                        {name}
-                      </Switch>
-                    );
-                  })}
-                </div>
-                <div className="row gyre">
-                  <Compass />
-                  <Choose
-                    label="Focus on a gyre"
-                    value={region}
-                    onChange={(e) => fly(e.target.value)}
+                <div className="segments mode-switch">
+                  <button
+                    aria-pressed={!experiments}
+                    onClick={() => {
+                      setExperiments(false);
+                      setPicking(false);
+                    }}
                   >
-                    <option value="">Global view</option>
-                    {gyres.map(([name], i) => (
-                      <option key={name} value={i}>
-                        {name} gyre
-                      </option>
-                    ))}
-                  </Choose>
+                    Layers
+                  </button>
+                  <button
+                    aria-pressed={experiments}
+                    onClick={() => setExperiments(true)}
+                  >
+                    Experiments
+                  </button>
                 </div>
+                {experiments && scene ? (
+                  <Experiments
+                    {...{
+                      scene,
+                      config,
+                      apply,
+                      add,
+                      picking,
+                      setPicking,
+                      stats,
+                      play,
+                    }}
+                  />
+                ) : (
+                  <>
+                    <div className="zone telemetry">
+                      <div className="row">
+                        <h2>In accumulation zones</h2>
+                        <strong>{pct(stats.share)}</strong>
+                      </div>
+                      <div className="meter">
+                        <b style={{ width: pct(stats.share) }} />
+                      </div>
+                      <small>
+                        {region !== ""
+                          ? `${config.compare ? "A · " : ""}${stats.local.toLocaleString("en-US")} tracers within 10° of the ${gyres[region][0]} marker.`
+                          : "Share of particles in the top 10% of ocean cells by reference density."}
+                      </small>
+                    </div>
+                    <div className="zone">
+                      {[
+                        "Particles",
+                        "Current streamlines",
+                        "Five-year density",
+                        "Gyre markers",
+                        "Live heatmap",
+                      ].map((name, i) => {
+                        if (i === 3 && config.compare) return null;
+                        const I = [Scan, Wind, Layers, MapPin, Layers][i];
+                        return (
+                          <Switch
+                            key={name}
+                            value={layers[i]}
+                            onClick={() =>
+                              setLayers(
+                                layers.map((v, j) =>
+                                  i === j
+                                    ? !v
+                                    : (i === 2 && j === 4) ||
+                                        (i === 4 && j === 2)
+                                      ? false
+                                      : v,
+                                ),
+                              )
+                            }
+                          >
+                            <I />
+                            {name}
+                          </Switch>
+                        );
+                      })}
+                    </div>
+                    <div className="row gyre">
+                      <Compass />
+                      <Choose
+                        label="Focus on a gyre"
+                        value={region}
+                        onChange={(e) => fly(e.target.value)}
+                      >
+                        <option value="">Global view</option>
+                        {gyres.map(([name], i) => (
+                          <option key={name} value={i}>
+                            {name} gyre
+                          </option>
+                        ))}
+                      </Choose>
+                    </div>
+                  </>
+                )}
                 <button className="next" onClick={() => go(1)}>
                   Explore Two-part Physics <ArrowRight />
                 </button>
@@ -734,7 +966,17 @@ function App() {
             ) : (
               scene &&
               (page === 1 ? (
-                <Lab {...{ scene, cell, setCell, settings, setSettings }} />
+                <Lab
+                  {...{
+                    scene,
+                    cell,
+                    setCell,
+                    settings,
+                    setSettings,
+                    explain,
+                    setExplain,
+                  }}
+                />
               ) : (
                 <Samples {...{ scene, index, select, archive, setArchive }} />
               ))
@@ -743,7 +985,14 @@ function App() {
         )}
         {page === 3 && <Findings scene={scene} go={go} />}
       </main>
-      {page === 0 ? (
+      {chapter >= 0 ? (
+        <Tour
+          step={chapter}
+          move={tour}
+          paused={paused}
+          setPaused={setPaused}
+        />
+      ) : page === 0 ? (
         <footer>
           <div className="controls">
             <Icon

@@ -48,8 +48,38 @@ export function predict(model, family, mesh, depth, density) {
     log: evaluate(model.level) + offset,
   };
 }
+// Average the marginal change over all six protocol-feature orderings.
+// Drift is additive in log space and is calculated separately for the selected sampler.
+export function contributions(model, values) {
+  const base = ["surface net", 0.335, 0];
+  const scores = Array.from(
+    { length: 8 },
+    (_, mask) =>
+      predict(
+        model,
+        ...base.map((v, i) => (mask & (1 << i) ? values[i] : v)),
+        0,
+      ).log,
+  );
+  const terms = base.map((_, i) => {
+    let delta = 0;
+    for (let mask = 0; mask < 8; mask++)
+      if (!(mask & (1 << i))) {
+        const weight = mask === 0 || (mask | (1 << i)) === 7 ? 1 / 3 : 1 / 6;
+        delta += (scores[mask | (1 << i)] - scores[mask]) * weight;
+      }
+    return delta;
+  });
+  terms.push(predict(model, ...values).offset);
+  return { base: scores[0], terms };
+}
 // Same five-day integration as core.py, with an independent seeded random stream.
-export function transport(grid, seed, n = count) {
+export function transport(
+  grid,
+  seed,
+  n = count,
+  { sources = [], diffusion = 0.15, current = 1 } = {},
+) {
   function uniform() {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return (seed + 0.5) / 4294967296;
@@ -62,11 +92,12 @@ export function transport(grid, seed, n = count) {
   const x = new Float64Array(n),
     y = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    const id = ocean[Math.floor(uniform() * ocean.length)];
+    const randomCell = ocean[Math.floor(uniform() * ocean.length)];
+    const id = sources.length ? sources[i % sources.length] : randomCell;
     x[i] = (id % 360) + uniform() - 0.5;
     y[i] = Math.floor(id / 360) + uniform() - 0.5;
   }
-  const k = (5 * 86400) / ((6.371e6 * Math.PI) / 180),
+  const k = (current * 5 * 86400) / ((6.371e6 * Math.PI) / 180),
     cell = (a, b) => Math.round(b) * 360 + (Math.round(a) % 360);
   return function step(advance) {
     const frame = new Uint16Array(n * 2);
@@ -75,7 +106,7 @@ export function transport(grid, seed, n = count) {
       if (advance) {
         const j = cell(x[i], y[i]) * 4,
           angle = uniform() * 2 * Math.PI,
-          noise = 0.15 * Math.sqrt(-2 * Math.log(uniform()));
+          noise = diffusion * Math.sqrt(-2 * Math.log(uniform()));
         const nextX =
           (x[i] +
             (grid[j] * k) /
